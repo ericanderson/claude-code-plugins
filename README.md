@@ -20,12 +20,16 @@ Install a plugin:
 
 - **cleanroom** — Launch isolated background agents for unbiased codebase analysis
 - **git** — Detects GitHub vs Forgejo from the repo origin and steers Claude to the right CLI (`gh` vs `fj`). Ships the `forgejo-issue` and `forgejo-pr` skills, a `forgejo-api.sh` REST helper for things `fj` can't do (milestones), and a `PreToolUse` hook that blocks wrong-CLI calls before they hit the network.
-- **gitleaks-redact** — A `PostToolUse` hook that scans every tool result with [gitleaks](https://github.com/gitleaks/gitleaks) and replaces each detected secret with `[REDACTED:<rule-id>]` before Claude sees it. It works for any tool, MCP tools included, because it keeps the result's structure and only rewrites the text inside it. If a secret can't be replaced in place, the whole result is withheld. Needs `gitleaks` and `jq` on `PATH`. Without them it lets output through and warns at session start. Uses `$CLAUDE_PROJECT_DIR/.gitleaks.toml` when present and honours `gitleaks:allow` comments. Limits:
-  - It controls only what Claude sees. The command still ran, and its original output stays in Claude Code's telemetry and probably in the transcript on disk.
-  - It covers only what gitleaks' rules detect. Secrets encoded in base64 or similar are not decoded, so they aren't caught.
-  - **Failed tool calls are not redacted.** A Bash command that exits non-zero goes to `PostToolUseFailure`, and Claude Code lets that event add context but not replace the error text. Claude sees the secret. The hook then tells Claude not to repeat or use it, and tells you so you can rotate it.
+- **gitleaks-redact** — A `PostToolUse` hook that scans every tool result with [gitleaks](https://github.com/gitleaks/gitleaks) and replaces each detected secret with `[REDACTED:<rule-id>]` before Claude sees it. It works for any tool, MCP tools included, because it keeps the result's structure and only rewrites the text inside it. If a secret can't be replaced in place, or anything fails after a secret is found, the result is withheld instead: every string becomes a notice, except short fixed-value fields such as `type`, which the tool's output shape needs. Needs `gitleaks` and `jq` on `PATH`. Without them, or when gitleaks errors, it lets output through. A self-test at session start runs the hook on a fake token and warns you when redaction isn't working.
 
-  Tests: `bash plugins/gitleaks-redact/tests/redact-tool-output.test.sh`.
+  Nothing in the project can change detection. Tool output is attacker-influenceable, so the hook ignores `.gitleaks.toml`, `.gitleaksignore`, `GITLEAKS_CONFIG` and `GITLEAKS_CONFIG_TOML` (a project's Claude settings can set environment variables), and `gitleaks:allow` comments. To tune the rules, put your own config at `~/.config/gitleaks-redact/gitleaks.toml`, and keep `[extend] useDefault = true` in it unless you mean to replace the default rules. Limits:
+  - It controls only what Claude sees. The command still ran, and its original output stays in Claude Code's telemetry and probably in the transcript on disk.
+  - **Failed tool calls are not redacted.** A Bash command that exits non-zero goes to `PostToolUseFailure`, and Claude Code lets that event add context but not replace the error text. Claude sees the secret. The hook then tells Claude not to repeat or use it, and tells you so you can rotate it. Output can force this path (`…; exit 1`), so this is the largest gap.
+  - It covers only what gitleaks' rules detect. Secrets encoded in base64 or similar are not decoded, so they aren't caught.
+  - Secrets in JSON object keys aren't scanned, and redaction can edit base64 image data that happens to contain a match.
+  - Output that never passes through `PostToolUse` isn't covered: Monitor events, background-task notifications, @-file mentions. Another plugin that rewrites tool output can also undo this one.
+
+  Tests: `bash plugins/gitleaks-redact/tests/redact-tool-output.test.sh`. Its "Known gaps" section pins the limits above, so a test that starts failing there means a gap may have closed.
 
 ## Contributing: this is a public repo
 
