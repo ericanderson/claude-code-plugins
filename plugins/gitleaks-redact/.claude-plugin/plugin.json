@@ -1,0 +1,4 @@
+{
+  "name": "gitleaks-redact",
+  "description": "Runs gitleaks over every tool result and replaces detected secrets with [REDACTED:<rule>] before Claude sees them. Needs gitleaks and jq; warns at session start if either is missing."
+}

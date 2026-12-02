@@ -18,6 +18,10 @@
     {
       "name": "dagu",
       "source": "./plugins/dagu"
+    },
+    {
+      "name": "gitleaks-redact",
+      "source": "./plugins/gitleaks-redact"
     }
   ]
 }

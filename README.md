@@ -20,6 +20,12 @@ Install a plugin:
 
 - **cleanroom** — Launch isolated background agents for unbiased codebase analysis
 - **git** — Detects GitHub vs Forgejo from the repo origin and steers Claude to the right CLI (`gh` vs `fj`). Ships the `forgejo-issue` and `forgejo-pr` skills, a `forgejo-api.sh` REST helper for things `fj` can't do (milestones), and a `PreToolUse` hook that blocks wrong-CLI calls before they hit the network.
+- **gitleaks-redact** — A `PostToolUse` hook that scans every tool result with [gitleaks](https://github.com/gitleaks/gitleaks) and replaces each detected secret with `[REDACTED:<rule-id>]` before Claude sees it. It works for any tool, MCP tools included, because it keeps the result's structure and only rewrites the text inside it. If a secret can't be replaced in place, the whole result is withheld. Needs `gitleaks` and `jq` on `PATH`. Without them it lets output through and warns at session start. Uses `$CLAUDE_PROJECT_DIR/.gitleaks.toml` when present and honours `gitleaks:allow` comments. Limits:
+  - It controls only what Claude sees. The command still ran, and its original output stays in Claude Code's telemetry and probably in the transcript on disk.
+  - It covers only what gitleaks' rules detect. Secrets encoded in base64 or similar are not decoded, so they aren't caught.
+  - **Failed tool calls are not redacted.** A Bash command that exits non-zero goes to `PostToolUseFailure`, and Claude Code lets that event add context but not replace the error text. Claude sees the secret. The hook then tells Claude not to repeat or use it, and tells you so you can rotate it.
+
+  Tests: `bash plugins/gitleaks-redact/tests/redact-tool-output.test.sh`.
 
 ## Contributing: this is a public repo
 
