@@ -2,10 +2,10 @@
 # SessionStart hook: tell the user when redaction is off.
 #
 # redact-tool-output.sh fails open: without gitleaks or jq, or when gitleaks
-# errors (an old version without `gitleaks stdin`, a broken
-# ~/.config/gitleaks-redact/gitleaks.toml), it lets tool output through
-# untouched. This checks the tools exist, then runs the redaction hook on a fake
-# GitHub token and prints a systemMessage if it didn't come back redacted.
+# errors (an old version without `gitleaks stdin`, a broken .gitleaks.toml), it
+# lets tool output through untouched. This checks the tools exist, then runs
+# the redaction hook on a fake GitHub token and prints a systemMessage if it
+# didn't come back redacted.
 
 set -uo pipefail
 
@@ -35,5 +35,5 @@ fi
 
 version="$(gitleaks version 2>/dev/null | head -n 1)"
 jq -cn --arg v "${version:-unknown}" '{systemMessage:
-  "gitleaks-redact: self-test failed (a test GitHub token was not redacted), so tool output is probably NOT being redacted. Check that gitleaks \($v) supports `gitleaks stdin`, and that ~/.config/gitleaks-redact/gitleaks.toml, if you have one, is valid and keeps the default rules."}'
+  "gitleaks-redact: self-test failed (a test GitHub token was not redacted), so tool output is probably NOT being redacted. Check that gitleaks \($v) supports `gitleaks stdin`, and that the project .gitleaks.toml or GITLEAKS_CONFIG, if set, is valid and keeps the default rules."}'
 exit 0

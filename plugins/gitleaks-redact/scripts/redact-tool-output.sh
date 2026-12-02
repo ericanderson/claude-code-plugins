@@ -21,12 +21,10 @@
 # warns Claude not to reuse the secret and tells the user to consider rotating
 # it.
 #
-# Nothing in the project can change detection. gitleaks runs from an empty
-# directory with GITLEAKS_CONFIG and GITLEAKS_CONFIG_TOML unset (a project's
-# Claude settings can set environment variables), its ignore file pointed at
-# that empty directory, and `gitleaks:allow` comments ignored (attacker text can
-# share a line with a secret). The only config it loads is the user's own,
-# ~/.config/gitleaks-redact/gitleaks.toml, when that exists.
+# Config: $CLAUDE_PROJECT_DIR/.gitleaks.toml is used when present; otherwise
+# gitleaks' own lookup (GITLEAKS_CONFIG, GITLEAKS_CONFIG_TOML, ./.gitleaks.toml,
+# defaults). `gitleaks:allow` comments are honoured, so a project can silence
+# false positives such as fake tokens in its tests.
 #
 # Fails open: without jq or gitleaks, or if the first gitleaks run errors, the
 # output passes through untouched. check-gitleaks.sh runs a self-test at
@@ -41,18 +39,12 @@ command -v gitleaks >/dev/null 2>&1 || exit 0
 
 input="$(cat)"
 
-empty="$(mktemp -d "${TMPDIR:-/tmp}/gitleaks-redact.XXXXXX")" || exit 0
-trap 'rmdir "$empty" 2>/dev/null || true' EXIT
-unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
-
 # Decode depth 0 so every reported secret appears literally in the text and can
 # be replaced. A secret gitleaks found by decoding base64 would not.
 gitleaks_args=(stdin --no-banner --log-level error --report-format json
-  --report-path - --exit-code 0 --max-decode-depth 0
-  --ignore-gitleaks-allow --gitleaks-ignore-path "$empty")
-user_config="${HOME:-}/.config/gitleaks-redact/gitleaks.toml"
-if [[ -n "${HOME:-}" && -f "$user_config" ]]; then
-  gitleaks_args+=(--config "$user_config")
+  --report-path - --exit-code 0 --max-decode-depth 0)
+if [[ -n "${CLAUDE_PROJECT_DIR:-}" && -f "$CLAUDE_PROJECT_DIR/.gitleaks.toml" ]]; then
+  gitleaks_args+=(--config "$CLAUDE_PROJECT_DIR/.gitleaks.toml")
 fi
 
 # scan: gitleaks findings for the text on stdin, as a JSON array. Fails if
@@ -63,7 +55,7 @@ fi
 # Bash stdout starting with "MZ" or "%PDF" would hide every secret after it.
 scan() {
   local out
-  out="$(cd "$empty" && { printf '\n'; cat; } | gitleaks "${gitleaks_args[@]}" 2>/dev/null)" || return 1
+  out="$({ printf '\n'; cat; } | gitleaks "${gitleaks_args[@]}" 2>/dev/null)" || return 1
   printf '%s' "$out" | jq -e 'type == "array"' >/dev/null 2>&1 || return 1
   printf '%s' "$out"
 }
@@ -71,7 +63,8 @@ scan() {
 strings_filter='[.. | strings] | join("\n")'
 
 # Rule IDs can come from a config file and tool names from an MCP server, and
-# both go into text Claude treats as trusted. Keep only safe characters.
+# both go into the marker and the context Claude reads. Keep them to plain
+# identifier characters so a stray rule ID can't garble either.
 clean_def='def clean: tostring | gsub("[^A-Za-z0-9._-]"; "_") | .[0:64];'
 
 event="$(printf '%s' "$input" | jq -r '.hook_event_name // "PostToolUse"')"
