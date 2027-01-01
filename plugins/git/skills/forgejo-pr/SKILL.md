@@ -5,7 +5,9 @@ description: Use this skill when the user asks to open, create, submit, review, 
 
 # Opening Forgejo pull requests with `fj`
 
-Forgejo's CLI is `fj` ([forgejo-cli](https://codeberg.org/Cyborus/forgejo-cli)). It does not share syntax with `gh`. This skill targets fj 0.6.x — check with `fj version`; `cargo search forgejo-cli --limit 1` shows the latest release, and `cargo install forgejo-cli --locked` upgrades.
+Forgejo's CLI is `fj` ([forgejo-cli](https://codeberg.org/forgejo-contrib/forgejo-cli)). It does not share syntax with `gh`. This skill targets fj 0.7.x; notes marked 0.6 still apply to older installs. Check with `fj version`.
+
+On macOS, prefer Homebrew: `brew install forgejo-cli` (`brew upgrade forgejo-cli` to update). Homebrew's bottle bundles libgit2. A `cargo install forgejo-cli --locked` build links whatever libgit2 it finds at build time, often Homebrew's, and stops starting (`dyld: Library not loaded: …libgit2…`) if that library is later removed or upgraded. Remove a cargo build with `cargo uninstall forgejo-cli` so it doesn't shadow the Homebrew one on `PATH`.
 
 The `git` plugin's hook catches wrong-CLI calls, so trust that layer — this skill focuses on getting `fj` right.
 
@@ -71,7 +73,7 @@ Two things to get right:
 
 ## Submit and report the URL
 
-`fj pr create` prints `created pull request #N: <title>` on stdout — it does **not** print a URL. fj 0.6 wraps every substituted value in invisible Unicode isolates (U+2068 … U+2069), so strip them before parsing the number (`LC_ALL=C` is required, or BSD sed fails with "illegal byte sequence"):
+`fj pr create` prints `created pull request #N: <title>` on stdout — it does **not** print a URL. fj 0.6 wraps every substituted value in invisible Unicode isolates (U+2068 … U+2069), even when piped; fj 0.7 prints them only to a terminal. Strip them before parsing the number so the same code works on both (`LC_ALL=C` is required, or BSD sed fails with "illegal byte sequence"):
 
 ```sh
 out="$(fj pr create "…" --base main --head "$(git branch --show-current)" --body-file "$BODY_FILE")"
@@ -102,11 +104,22 @@ Common failures:
 | Search | `fj pr search <query>` |
 | Add/remove labels | `fj pr edit 42 labels --add bug --rm wip` |
 | Assign / unassign | `fj pr assign --pr 42 <user>…` / `fj pr unassign --pr 42 <user>…` |
-| Set/move/clear milestone | `forgejo-api.sh PATCH '{repo}/issues/42' '{"milestone":<id>}'` (`0` clears) |
+| Set/move/clear milestone | `fj pr edit 42 milestone <id>` / `fj pr edit 42 milestone --unset` (fj 0.7; see below) |
 
 ## Milestones
 
-fj 0.6 can't set a milestone on a PR (`fj pr create` has no milestone option, and there's no `fj milestone` command). Use the plugin's REST helper, which reuses fj's stored token — PRs are issues in the Forgejo API, so the issues endpoint works for them:
+fj 0.7 handles milestones itself:
+
+```sh
+fj milestone search                     # open milestones with their IDs; --state all for closed too
+fj pr create "…" --milestone 3 …        # set it when opening the PR
+fj pr edit 42 milestone 3               # set or move it later
+fj pr edit 42 milestone --unset         # clear it
+```
+
+Pass the milestone's numeric ID. fj also accepts a title, but it resolves one through the API's name filter and takes the first match, so a title that is part of another milestone's title can pick the wrong one. An all-digit argument is always read as an ID.
+
+fj 0.6 can't set a milestone on a PR (`fj pr create` has no milestone option, and there's no `fj milestone` command). There, use the plugin's REST helper, which reuses fj's stored token — PRs are issues in the Forgejo API, so the issues endpoint works for them:
 
 ```sh
 api="${CLAUDE_PLUGIN_ROOT}/scripts/forgejo-api.sh"
